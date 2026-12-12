@@ -8,6 +8,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Unpack project zip
+        run: |
+          Z=$(find . -maxdepth 2 -name '*.zip' -not -path './.git/*' | head -1)
+          echo "zip: $Z"
+          test -n "$Z"
+          mkdir -p _src
+          unzip -q -o "$Z" -d _src
+          F=$(find _src -name settings.gradle.kts | head -1)
+          test -n "$F"
+          P=$(dirname "$F")
+          echo "PROJ=$P" >> "$GITHUB_ENV"
+          echo "project root: $P"
+          test -d "$P/app/src"
+
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
 
@@ -19,22 +33,23 @@ jobs:
 
       - name: Node runtime for Android
         run: |
+          cd /tmp
           npm pack nodejs-mobile-react-native@18.20.4
           mkdir nm
           tar -xzf nodejs-mobile-react-native-*.tgz -C nm
           LIB=$(find nm -type d -name libnode -path '*android*' | head -1)
-          echo "libnode dir: $LIB"
           test -n "$LIB"
-          mv "$LIB" app/libnode
-          ls app/libnode/bin
+          mv "/tmp/$LIB" "$GITHUB_WORKSPACE/$PROJ/app/libnode"
+          ls "$GITHUB_WORKSPACE/$PROJ/app/libnode/bin"
 
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
 
       - name: Build debug APK
+        working-directory: ${{ env.PROJ }}
         run: gradle :app:assembleDebug --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
           name: LampaServer-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJ }}/app/build/outputs/apk/debug/*.apk
