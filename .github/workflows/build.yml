@@ -130,7 +130,7 @@ jobs:
           export PATH="$(echo $NDK_HOME/toolchains/llvm/prebuilt/*/bin):$PATH"
           cd "$PROJ"
           CFG='{}'
-          test -f signing/mod.keystore && CFG='{"identifier":"org.webosbrew.devman.mod"}'
+          test -f signing/mod.keystore && CFG='{"identifier":"org.webosbrew.devman.plus"}'
           npm ci
           npm run tauri android init -- --config "$CFG"
           npm run tauri android build -- --apk --target aarch64 --features vendored-openssl --config "$CFG"
