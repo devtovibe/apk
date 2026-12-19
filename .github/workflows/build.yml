@@ -138,7 +138,21 @@ jobs:
             KS_PASS="$KEYSTORE_PASSWORD"
             ALIAS="$KEY_ALIAS"
             KEY_PASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            echo "Signing with GitHub Secrets keystore (fixed signature)"
+          elif [ -f "$GITHUB_WORKSPACE/signing/fork.keystore" ]; then
+            KS="$GITHUB_WORKSPACE/signing/fork.keystore"
+            KS_PASS="${KEYSTORE_PASSWORD:-android}"
+            ALIAS="${KEY_ALIAS:-fork}"
+            KEY_PASS="${KEY_PASSWORD:-$KS_PASS}"
+            echo "Signing with repo signing/fork.keystore (fixed signature)"
+          elif [ -f signing/fork.keystore ]; then
+            KS="signing/fork.keystore"
+            KS_PASS="${KEYSTORE_PASSWORD:-android}"
+            ALIAS="${KEY_ALIAS:-fork}"
+            KEY_PASS="${KEY_PASSWORD:-$KS_PASS}"
+            echo "Signing with project signing/fork.keystore (fixed signature)"
           else
+            echo "::warning::No fixed keystore found (set KEYSTORE_BASE64 secret or add signing/fork.keystore). Generating temporary key — updates over previous builds will NOT work!"
             KS="/tmp/tmp.keystore"
             KS_PASS="android"
             ALIAS="androiddebugkey"
