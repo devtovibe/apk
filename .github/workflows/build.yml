@@ -152,10 +152,10 @@ jobs:
             --out "$GITHUB_WORKSPACE/out.apk" build/aligned.apk
           "$BUILD_TOOLS/apksigner" verify "$GITHUB_WORKSPACE/out.apk"
 
-          VER=$(sed -nE "s/^[[:space:]]*versionName:[[:space:]]*['\"]?([^'\"]+)['\"]?.*/\1/p" "$GITHUB_WORKSPACE/$APKTOOL_DIR/apktool.yml" | head -1)
-          BASE=$(basename "$GITHUB_WORKSPACE/$PROJ")
+          VER=$(sed -nE "s/^[[:space:]]*versionName:[[:space:]]*['\"]?([^'\"]+)['\"]?.*/\1/p" "$GITHUB_WORKSPACE/$APKTOOL_DIR/apktool.yml" | tr -d '\r' | head -1)
+          BASE=$(basename "$GITHUB_WORKSPACE/$PROJ" | tr -d '\r')
           if [ "$BASE" = "_src" ]; then BASE="app"; fi
-          echo "APK_NAME=${BASE}-${VER:-$GITHUB_RUN_NUMBER}" | tr ' /' '--' >> "$GITHUB_ENV"
+          echo "APK_NAME=${BASE}-${VER:-$GITHUB_RUN_NUMBER}" | tr ' /' '--' | tr -d '\r' >> "$GITHUB_ENV"
 
       # ---------- Gradle projects (Lampa Server and alike) ----------
       - name: SDK / NDK / CMake
