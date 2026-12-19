@@ -61,18 +61,101 @@ jobs:
           mkdir _src && unzip -q "$ZIP" -d _src
           T=$(find _src -name tauri.conf.json -path '*src-tauri*' -not -path '*/node_modules/*' | head -1)
           G=$(find _src \( -name settings.gradle.kts -o -name settings.gradle \) -not -path '*/node_modules/*' -not -path '*/src-tauri/*' | head -1)
+          A=$(find _src -maxdepth 4 -name apktool.yml | head -1)
           if [ -n "$T" ]; then
             echo "TYPE=tauri" >> "$GITHUB_ENV"
             echo "PROJ=$(dirname "$(dirname "$T")")" >> "$GITHUB_ENV"
           elif [ -n "$G" ]; then
             echo "TYPE=gradle" >> "$GITHUB_ENV"
             echo "PROJ=$(dirname "$G")" >> "$GITHUB_ENV"
+          elif [ -n "$A" ]; then
+            echo "TYPE=apktool" >> "$GITHUB_ENV"
+            echo "APKTOOL_DIR=$(dirname "$A")" >> "$GITHUB_ENV"
+            echo "PROJ=$(dirname "$(dirname "$A")")" >> "$GITHUB_ENV"
           else
-            echo "::error::$ZIP: no Tauri or Gradle project inside"; exit 1
+            echo "::error::$ZIP: no Tauri, Gradle, or Apktool project inside"; exit 1
           fi
 
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
+
+      # ---------- Apktool projects (RSLTools-Android-Fork and alike) ----------
+      - name: Build (Apktool)
+        if: env.TYPE == 'apktool'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          ANDROID_JAR=$(find "$SDK/platforms" -name "android.jar" | sort -V | tail -n 1)
+          BUILD_TOOLS=$(ls -d "$SDK/build-tools"/* | sort -V | tail -n 1)
+          echo "Using ANDROID_JAR=$ANDROID_JAR"
+          echo "Using BUILD_TOOLS=$BUILD_TOOLS"
+
+          curl -fsSL -o /tmp/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar
+
+          cd "$PROJ"
+          if [ -f scripts/apply_patches.py ]; then
+            python3 scripts/apply_patches.py
+          fi
+          if [ -f "$GITHUB_WORKSPACE/$APKTOOL_DIR/assets/web/custom-fork.js" ]; then
+            node --check "$GITHUB_WORKSPACE/$APKTOOL_DIR/assets/web/custom-fork.js"
+          fi
+          if [ -f "$GITHUB_WORKSPACE/$APKTOOL_DIR/assets/web/assets/featureAccess-C8AcgT3Z.js" ]; then
+            node --check "$GITHUB_WORKSPACE/$APKTOOL_DIR/assets/web/assets/featureAccess-C8AcgT3Z.js"
+          fi
+
+          mkdir -p build/classes build/dex
+          java -jar /tmp/apktool.jar b "$GITHUB_WORKSPACE/$APKTOOL_DIR" -o build/base-unsigned.apk
+
+          if [ -d fork-src/com/rsltools/fork ]; then
+            javac --release 8 \
+              -cp "$ANDROID_JAR" \
+              -d build/classes \
+              fork-src/com/rsltools/fork/*.java
+            "$BUILD_TOOLS/d8" \
+              --min-api 24 \
+              --lib "$ANDROID_JAR" \
+              --output build/dex \
+              build/classes/com/rsltools/fork/*.class
+            cp build/dex/classes.dex build/classes4.dex
+            python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("build/base-unsigned.apk", "a", compression=zipfile.ZIP_STORED) as z:
+              if "classes4.dex" not in z.namelist():
+                  z.write("build/classes4.dex", "classes4.dex")
+          print("Added classes4.dex to APK")
+          PY
+          fi
+
+          "$BUILD_TOOLS/zipalign" -p -f 4 build/base-unsigned.apk build/aligned.apk
+
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > build/release.keystore
+            KS="build/release.keystore"
+            KS_PASS="$KEYSTORE_PASSWORD"
+            ALIAS="$KEY_ALIAS"
+            KEY_PASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          else
+            KS="/tmp/tmp.keystore"
+            KS_PASS="android"
+            ALIAS="androiddebugkey"
+            KEY_PASS="android"
+            keytool -genkeypair -keystore "$KS" -storepass "$KS_PASS" -alias "$ALIAS" -keypass "$KEY_PASS" \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=RSLTools Fork,O=Fork,C=US"
+          fi
+
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$KS" --ks-pass "pass:$KS_PASS" --ks-key-alias "$ALIAS" --key-pass "pass:$KEY_PASS" \
+            --out "$GITHUB_WORKSPACE/out.apk" build/aligned.apk
+          "$BUILD_TOOLS/apksigner" verify "$GITHUB_WORKSPACE/out.apk"
+
+          VER=$(sed -nE "s/^[[:space:]]*versionName:[[:space:]]*['\"]?([^'\"]+)['\"]?.*/\1/p" "$GITHUB_WORKSPACE/$APKTOOL_DIR/apktool.yml" | head -1)
+          BASE=$(basename "$GITHUB_WORKSPACE/$PROJ")
+          if [ "$BASE" = "_src" ]; then BASE="app"; fi
+          echo "APK_NAME=${BASE}-${VER:-$GITHUB_RUN_NUMBER}" | tr ' /' '--' >> "$GITHUB_ENV"
 
       # ---------- Gradle projects (Lampa Server and alike) ----------
       - name: SDK / NDK / CMake
