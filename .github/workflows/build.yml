@@ -192,7 +192,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         if: env.TYPE == 'gradle'
-        with: { gradle-version: '8.9' }
+        with: { gradle-version: '9.0.0' }
 
       - name: Build (Gradle)
         if: env.TYPE == 'gradle'
